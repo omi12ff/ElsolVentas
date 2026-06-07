@@ -1,0 +1,68 @@
+@inject ApiAuthService AuthService
+@inject NavigationManager Navigation
+
+@implements IDisposable
+
+<aside class="sidebar">
+    <div class="brand">
+        <span class="brand-mark">SB</span>
+        <div>
+            <strong>SalesBilling</strong>
+            <small>Ventas y facturacion</small>
+        </div>
+    </div>
+
+    @if (AuthService.IsAuthenticated)
+    {
+        <div class="user-card">
+            <strong>@AuthService.User?.Nombre</strong>
+            <small>@AuthService.User?.Rol</small>
+        </div>
+    }
+
+    <nav>
+        @if (AuthService.IsAuthenticated)
+        {
+            <NavLink href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
+            <NavLink href="/clientes">Clientes</NavLink>
+            @if (AuthService.IsAdmin)
+            {
+                <NavLink href="/productos">Productos</NavLink>
+                <NavLink href="/categorias">Categorias</NavLink>
+                <NavLink href="/inventario">Inventario</NavLink>
+            }
+            <NavLink href="/ventas">Ventas</NavLink>
+            <NavLink href="/facturas">Facturas</NavLink>
+            <NavLink href="/reportes">Reportes</NavLink>
+            <button class="nav-button" @onclick="LogoutAsync" type="button">Salir</button>
+        }
+        else
+        {
+            <NavLink href="/login">Login</NavLink>
+        }
+    </nav>
+</aside>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        AuthService.AuthenticationStateChanged += OnAuthenticationStateChanged;
+        await AuthService.InitializeAsync();
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private void OnAuthenticationStateChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        AuthService.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+    }
+}

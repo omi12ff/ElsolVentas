@@ -1,0 +1,81 @@
+@page "/login"
+@inject ApiAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Login</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Login</h1>
+        <p>Acceso al sistema de ventas.</p>
+    </div>
+</section>
+
+<section class="auth-layout">
+    <div class="panel auth-panel">
+        <EditForm Model="@loginModel" OnValidSubmit="@LoginAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            <label>
+                Email
+                <InputText class="input" @bind-Value="loginModel.Email" />
+            </label>
+
+            <label>
+                Contrasena
+                <InputText class="input" type="password" @bind-Value="loginModel.Password" />
+            </label>
+
+            @if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-error">@errorMessage</div>
+            }
+
+            <button class="button primary-button" type="submit" disabled="@isBusy">
+                @(isBusy ? "Ingresando..." : "Ingresar")
+            </button>
+        </EditForm>
+    </div>
+</section>
+
+@code {
+    private readonly LoginRequest loginModel = new();
+    private bool isBusy;
+    private string? errorMessage;
+
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo(GetReturnUrl());
+        }
+    }
+
+    private async Task LoginAsync()
+    {
+        isBusy = true;
+        errorMessage = null;
+
+        try
+        {
+            await AuthService.LoginAsync(loginModel);
+            Navigation.NavigateTo(GetReturnUrl());
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private string GetReturnUrl() =>
+        string.IsNullOrWhiteSpace(ReturnUrl) ? "/" : $"/{ReturnUrl.TrimStart('/')}";
+}

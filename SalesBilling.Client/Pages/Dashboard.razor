@@ -1,0 +1,193 @@
+@page "/"
+@inject ApiAuthService AuthService
+@inject DashboardApiService DashboardApi
+@inject NavigationManager Navigation
+
+<PageTitle>Dashboard</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Dashboard</h1>
+        <p>Resumen operativo del sistema de ventas y facturacion.</p>
+    </div>
+    <button class="button secondary-button" @onclick="LogoutAsync">Salir</button>
+</section>
+
+@if (isLoading)
+{
+    <section class="panel">
+        <p>Cargando dashboard...</p>
+    </section>
+}
+else
+{
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <div class="alert @(messageIsError ? "alert-error" : "alert-success")">@message</div>
+    }
+
+    <section class="dashboard-grid dashboard-metrics">
+        <article class="metric-card primary-metric">
+            <span>Total vendido</span>
+            <strong>@FormatMoney(resumen.TotalVendido)</strong>
+        </article>
+        <article class="metric-card">
+            <span>Ventas</span>
+            <strong>@resumen.CantidadVentas</strong>
+        </article>
+        <article class="metric-card">
+            <span>Bajo stock</span>
+            <strong>@resumen.ProductosBajoStock</strong>
+        </article>
+        <article class="metric-card">
+            <span>Clientes</span>
+            <strong>@resumen.TotalClientes</strong>
+        </article>
+        <article class="metric-card">
+            <span>Productos</span>
+            <strong>@resumen.TotalProductos</strong>
+        </article>
+        <article class="metric-card">
+            <span>Facturas</span>
+            <strong>@resumen.TotalFacturas</strong>
+        </article>
+    </section>
+
+    <section class="quick-actions">
+        <button class="button primary-button" @onclick="GoToVentas" type="button">Registrar venta</button>
+        <button class="button secondary-button" @onclick="GoToProductos" type="button">Productos</button>
+        <button class="button secondary-button" @onclick="GoToFacturas" type="button">Facturas</button>
+    </section>
+
+    <section class="dashboard-panels">
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Ultimas ventas</h2>
+                <button class="button ghost-button" @onclick="GoToVentas" type="button">Ver ventas</button>
+            </div>
+
+            <div class="table-wrapper">
+                <table class="data-table compact-dashboard-table">
+                    <thead>
+                        <tr>
+                            <th>Factura</th>
+                            <th>Cliente</th>
+                            <th>Fecha</th>
+                            <th>Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (resumen.UltimasVentas.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="4" class="empty-cell">Sin ventas registradas</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var venta in resumen.UltimasVentas)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@venta.NumeroFactura</strong>
+                                        <small>@venta.Estado</small>
+                                    </td>
+                                    <td>@venta.ClienteNombre</td>
+                                    <td>@venta.Fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td>@FormatMoney(venta.Total)</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Productos bajo stock</h2>
+                <button class="button ghost-button" @onclick="GoToProductos" type="button">Ver productos</button>
+            </div>
+
+            <div class="low-stock-list">
+                @if (resumen.ProductosConBajoStock.Count == 0)
+                {
+                    <div class="empty-cart">Sin productos con bajo stock.</div>
+                }
+                else
+                {
+                    @foreach (var producto in resumen.ProductosConBajoStock.Take(8))
+                    {
+                        <div class="low-stock-item">
+                            <div>
+                                <strong>@producto.Nombre</strong>
+                                <small>@producto.CategoriaNombre - @FormatMoney(producto.Precio)</small>
+                            </div>
+                            <span class="stock-pill stock-low">@producto.Stock</span>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    private DashboardResumenModel resumen = new();
+    private bool isLoading = true;
+    private bool messageIsError;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadDashboardAsync();
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        isLoading = true;
+        try
+        {
+            resumen = await DashboardApi.GetResumenAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private void GoToVentas() =>
+        Navigation.NavigateTo("/ventas");
+
+    private void GoToProductos() =>
+        Navigation.NavigateTo("/productos");
+
+    private void GoToFacturas() =>
+        Navigation.NavigateTo("/facturas");
+
+    private static string FormatMoney(decimal value) =>
+        $"Gs. {value:N0}";
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+}

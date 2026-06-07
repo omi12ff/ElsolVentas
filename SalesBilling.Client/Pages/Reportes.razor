@@ -1,0 +1,239 @@
+@page "/reportes"
+@inject ApiAuthService AuthService
+@inject ClientesApiService ClientesApi
+@inject ReportesApiService ReportesApi
+@inject NavigationManager Navigation
+
+<PageTitle>Reportes</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Reportes</h1>
+        <p>Ventas por fecha, cliente, producto y periodo.</p>
+    </div>
+    <button class="button secondary-button" @onclick="LogoutAsync">Salir</button>
+</section>
+
+@if (isLoading)
+{
+    <section class="panel">
+        <p>Cargando reportes...</p>
+    </section>
+}
+else
+{
+    <section class="panel">
+        <div class="report-filters">
+            <InputDate TValue="DateTime?" class="input" @bind-Value="fechaDesde" />
+            <InputDate TValue="DateTime?" class="input" @bind-Value="fechaHasta" />
+            <select class="input" @bind="clienteId">
+                <option value="0">Todos los clientes</option>
+                @foreach (var cliente in clientes)
+                {
+                    <option value="@cliente.Id">@cliente.Nombre</option>
+                }
+            </select>
+            <button class="button secondary-button" @onclick="LoadReportAsync" type="button">Filtrar</button>
+            <button class="button ghost-button" @onclick="DownloadPdfAsync" type="button">PDF</button>
+            <button class="button ghost-button" @onclick="DownloadExcelAsync" type="button">Excel</button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(message))
+        {
+            <div class="alert @(messageIsError ? "alert-error" : "alert-success")">@message</div>
+        }
+    </section>
+
+    <section class="dashboard-grid">
+        <article class="metric-card primary-metric">
+            <span>Total vendido</span>
+            <strong>@FormatMoney(reporte.TotalVendido)</strong>
+        </article>
+        <article class="metric-card">
+            <span>Ventas</span>
+            <strong>@reporte.CantidadVentas</strong>
+        </article>
+        <article class="metric-card">
+            <span>Promedio</span>
+            <strong>@FormatMoney(reporte.PromedioVenta)</strong>
+        </article>
+    </section>
+
+    <section class="dashboard-panels">
+        <div class="panel">
+            <h2>Productos mas vendidos</h2>
+            <div class="table-wrapper">
+                <table class="data-table compact-dashboard-table">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Cantidad</th>
+                            <th>Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var producto in reporte.ProductosMasVendidos)
+                        {
+                            <tr>
+                                <td>@producto.ProductoNombre</td>
+                                <td>@producto.CantidadVendida</td>
+                                <td>@FormatMoney(producto.TotalVendido)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>Ventas por cliente</h2>
+            <div class="low-stock-list">
+                @foreach (var cliente in reporte.VentasPorCliente)
+                {
+                    <div class="low-stock-item">
+                        <div>
+                            <strong>@cliente.ClienteNombre</strong>
+                            <small>@cliente.CantidadVentas ventas</small>
+                        </div>
+                        <span>@FormatMoney(cliente.TotalVendido)</span>
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+
+    <section class="dashboard-panels report-periods">
+        <div class="panel">
+            <h2>Totales por dia</h2>
+            <div class="table-wrapper">
+                <table class="data-table compact-table">
+                    <thead>
+                        <tr>
+                            <th>Dia</th>
+                            <th>Ventas</th>
+                            <th>Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var dia in reporte.TotalesPorDia)
+                        {
+                            <tr>
+                                <td>@dia.Periodo</td>
+                                <td>@dia.CantidadVentas</td>
+                                <td>@FormatMoney(dia.TotalVendido)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>Totales por mes</h2>
+            <div class="table-wrapper">
+                <table class="data-table compact-table">
+                    <thead>
+                        <tr>
+                            <th>Mes</th>
+                            <th>Ventas</th>
+                            <th>Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var mes in reporte.TotalesPorMes)
+                        {
+                            <tr>
+                                <td>@mes.Periodo</td>
+                                <td>@mes.CantidadVentas</td>
+                                <td>@FormatMoney(mes.TotalVendido)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    private List<ClienteModel> clientes = new();
+    private ReporteVentaResumenModel reporte = new();
+    private bool isLoading = true;
+    private bool messageIsError;
+    private string? message;
+    private DateTime? fechaDesde;
+    private DateTime? fechaHasta;
+    private int clienteId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        clientes = (await ClientesApi.GetAllAsync()).ToList();
+        await LoadReportAsync();
+        isLoading = false;
+    }
+
+    private async Task LoadReportAsync()
+    {
+        ClearMessage();
+        try
+        {
+            reporte = await ReportesApi.GetVentasAsync(fechaDesde, fechaHasta, clienteId > 0 ? clienteId : null);
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+    }
+
+    private async Task DownloadPdfAsync()
+    {
+        await DownloadAsync(() => ReportesApi.DownloadVentasPdfAsync(fechaDesde, fechaHasta, clienteId > 0 ? clienteId : null), "Reporte PDF generado.");
+    }
+
+    private async Task DownloadExcelAsync()
+    {
+        await DownloadAsync(() => ReportesApi.DownloadVentasExcelAsync(fechaDesde, fechaHasta, clienteId > 0 ? clienteId : null), "Reporte Excel generado.");
+    }
+
+    private async Task DownloadAsync(Func<Task> action, string successMessage)
+    {
+        ClearMessage();
+        try
+        {
+            await action();
+            SetMessage(successMessage, false);
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private static string FormatMoney(decimal value) =>
+        $"Gs. {value:N0}";
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+        messageIsError = false;
+    }
+}

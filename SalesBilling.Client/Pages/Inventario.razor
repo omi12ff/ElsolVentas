@@ -1,0 +1,240 @@
+@page "/inventario"
+@inject ApiAuthService AuthService
+@inject ProductosApiService ProductosApi
+@inject InventarioApiService InventarioApi
+@inject NavigationManager Navigation
+
+<PageTitle>Inventario</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Inventario</h1>
+        <p>Entradas y trazabilidad de movimientos de stock.</p>
+    </div>
+    <button class="button secondary-button" @onclick="LogoutAsync">Salir</button>
+</section>
+
+@if (isLoading)
+{
+    <section class="panel">
+        <p>Cargando inventario...</p>
+    </section>
+}
+else
+{
+    <section class="module-grid">
+        <div class="panel">
+            @if (AuthService.IsAdmin)
+            {
+                <div class="panel-header">
+                    <h2>Entrada de stock</h2>
+                </div>
+
+                <EditForm Model="@formModel" OnValidSubmit="@SaveAsync">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+
+                    <div class="form-grid">
+                        <label class="span-2">
+                            Producto
+                            <InputSelect class="input" @bind-Value="formModel.ProductoId">
+                                <option value="0">Seleccione un producto</option>
+                                @foreach (var producto in productos)
+                                {
+                                    <option value="@producto.Id">@producto.Nombre - Stock @producto.Stock</option>
+                                }
+                            </InputSelect>
+                        </label>
+                        <label>
+                            Cantidad
+                            <InputNumber class="input" @bind-Value="formModel.Cantidad" />
+                        </label>
+                        <label>
+                            Referencia
+                            <InputText class="input" @bind-Value="formModel.Referencia" />
+                        </label>
+                        <label class="span-2">
+                            Motivo
+                            <InputText class="input" @bind-Value="formModel.Motivo" />
+                        </label>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        <div class="alert @(messageIsError ? "alert-error" : "alert-success")">@message</div>
+                    }
+
+                    <button class="button primary-button" type="submit" disabled="@isSaving">
+                        @(isSaving ? "Registrando..." : "Registrar entrada")
+                    </button>
+                </EditForm>
+            }
+            else
+            {
+                <h2>Historial de stock</h2>
+                <p>Tu usuario puede consultar movimientos. Las entradas manuales quedan reservadas para Administrador.</p>
+            }
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Movimientos</h2>
+            </div>
+
+            <div class="inventory-filters">
+                <select class="input" @bind="filterProductoId">
+                    <option value="0">Todos los productos</option>
+                    @foreach (var producto in productos)
+                    {
+                        <option value="@producto.Id">@producto.Nombre</option>
+                    }
+                </select>
+                <select class="input" @bind="filterTipo">
+                    <option value="">Todos los tipos</option>
+                    <option value="Entrada">Entrada</option>
+                    <option value="Salida">Salida</option>
+                    <option value="Anulacion">Anulacion</option>
+                </select>
+                <InputDate TValue="DateTime?" class="input" @bind-Value="filterDesde" />
+                <InputDate TValue="DateTime?" class="input" @bind-Value="filterHasta" />
+                <button class="button secondary-button" @onclick="LoadMovementsAsync" type="button">Filtrar</button>
+            </div>
+
+            <div class="table-wrapper">
+                <table class="data-table inventory-table">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Producto</th>
+                            <th>Tipo</th>
+                            <th>Cantidad</th>
+                            <th>Stock</th>
+                            <th>Motivo</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (movimientos.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="6" class="empty-cell">Sin movimientos registrados</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var movimiento in movimientos)
+                            {
+                                <tr>
+                                    <td>@movimiento.Fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td>
+                                        <strong>@movimiento.ProductoNombre</strong>
+                                        <small>@movimiento.UsuarioNombre</small>
+                                    </td>
+                                    <td><span class="status-pill">@movimiento.Tipo</span></td>
+                                    <td>@movimiento.Cantidad</td>
+                                    <td>@movimiento.StockAnterior -> @movimiento.StockNuevo</td>
+                                    <td>
+                                        @movimiento.Motivo
+                                        <small>@movimiento.Referencia</small>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    private List<ProductoModel> productos = new();
+    private List<MovimientoStockModel> movimientos = new();
+    private MovimientoStockCreateModel formModel = new();
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool messageIsError;
+    private string? message;
+    private int filterProductoId;
+    private string? filterTipo;
+    private DateTime? filterDesde;
+    private DateTime? filterHasta;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            productos = (await ProductosApi.GetAllAsync()).ToList();
+            await LoadMovementsAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadMovementsAsync()
+    {
+        movimientos = (await InventarioApi.GetMovimientosAsync(
+            filterProductoId > 0 ? filterProductoId : null,
+            filterDesde,
+            filterHasta,
+            filterTipo)).ToList();
+    }
+
+    private async Task SaveAsync()
+    {
+        ClearMessage();
+        isSaving = true;
+        try
+        {
+            await InventarioApi.RegistrarEntradaAsync(formModel);
+            SetMessage("Entrada de stock registrada.", false);
+            formModel = new MovimientoStockCreateModel();
+            productos = (await ProductosApi.GetAllAsync()).ToList();
+            await LoadMovementsAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+        messageIsError = false;
+    }
+}

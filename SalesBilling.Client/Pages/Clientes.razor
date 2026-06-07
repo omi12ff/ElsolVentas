@@ -1,0 +1,260 @@
+@page "/clientes"
+@inject ApiAuthService AuthService
+@inject ClientesApiService ClientesApi
+@inject IJSRuntime JsRuntime
+@inject NavigationManager Navigation
+
+<PageTitle>Clientes</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Clientes</h1>
+        <p>Gestion de clientes registrados.</p>
+    </div>
+    <button class="button secondary-button" @onclick="LogoutAsync">Salir</button>
+</section>
+
+@if (isLoading)
+{
+    <section class="panel">
+        <p>Cargando clientes...</p>
+    </section>
+}
+else
+{
+    <section class="module-grid">
+        <div class="panel">
+            <div class="panel-header">
+                <h2>@(formModel.Id is null ? "Nuevo cliente" : "Editar cliente")</h2>
+                @if (formModel.Id is not null)
+                {
+                    <button class="button ghost-button" @onclick="ResetForm" type="button">Cancelar</button>
+                }
+            </div>
+
+            <EditForm Model="@formModel" OnValidSubmit="@SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="form-grid">
+                    <label>
+                        Nombre
+                        <InputText class="input" @bind-Value="formModel.Nombre" />
+                    </label>
+
+                    <label>
+                        Documento
+                        <InputText class="input" @bind-Value="formModel.Documento" />
+                    </label>
+
+                    <label>
+                        Telefono
+                        <InputText class="input" @bind-Value="formModel.Telefono" />
+                    </label>
+
+                    <label>
+                        Email
+                        <InputText class="input" @bind-Value="formModel.Email" />
+                    </label>
+
+                    <label class="span-2">
+                        Direccion
+                        <InputText class="input" @bind-Value="formModel.Direccion" />
+                    </label>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(message))
+                {
+                    <div class="alert @(messageIsError ? "alert-error" : "alert-success")">@message</div>
+                }
+
+                <button class="button primary-button" type="submit" disabled="@isSaving">
+                    @(isSaving ? "Guardando..." : "Guardar")
+                </button>
+            </EditForm>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Listado</h2>
+                <div class="search-row">
+                    <input class="input" placeholder="Buscar" @bind="searchText" @bind:event="oninput" />
+                    <button class="button secondary-button" @onclick="SearchAsync" type="button">Buscar</button>
+                </div>
+            </div>
+
+            <div class="table-wrapper">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Documento</th>
+                            <th>Telefono</th>
+                            <th>Email</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (clientes.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="5" class="empty-cell">Sin registros</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var cliente in clientes)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@cliente.Nombre</strong>
+                                        <small>@cliente.Direccion</small>
+                                    </td>
+                                    <td>@cliente.Documento</td>
+                                    <td>@cliente.Telefono</td>
+                                    <td>@cliente.Email</td>
+                                    <td class="actions-cell">
+                                        <button class="button ghost-button" @onclick="() => Edit(cliente)" type="button">Editar</button>
+                                        <button class="button danger-button" @onclick="() => DeleteAsync(cliente)" type="button">Eliminar</button>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    private List<ClienteModel> clientes = new();
+    private ClienteFormModel formModel = new();
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool messageIsError;
+    private string? message;
+    private string? searchText;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            clientes = (await ClientesApi.GetAllAsync(searchText)).ToList();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        isSaving = true;
+        ClearMessage();
+
+        try
+        {
+            if (formModel.Id is null)
+            {
+                await ClientesApi.CreateAsync(formModel);
+                SetMessage("Cliente creado correctamente.", false);
+            }
+            else
+            {
+                await ClientesApi.UpdateAsync(formModel);
+                SetMessage("Cliente actualizado correctamente.", false);
+            }
+
+            ResetForm();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Edit(ClienteModel cliente)
+    {
+        formModel = new ClienteFormModel
+        {
+            Id = cliente.Id,
+            Nombre = cliente.Nombre,
+            Documento = cliente.Documento,
+            Telefono = cliente.Telefono,
+            Email = cliente.Email,
+            Direccion = cliente.Direccion
+        };
+        ClearMessage();
+    }
+
+    private async Task DeleteAsync(ClienteModel cliente)
+    {
+        var confirmed = await JsRuntime.InvokeAsync<bool>("confirm", $"Eliminar cliente {cliente.Nombre}?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            await ClientesApi.DeleteAsync(cliente.Id);
+            SetMessage("Cliente eliminado correctamente.", false);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+    }
+
+    private void ResetForm()
+    {
+        formModel = new ClienteFormModel();
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+        messageIsError = false;
+    }
+}

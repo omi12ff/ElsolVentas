@@ -1,0 +1,38 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+
+# IDE/editor
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Local databases and logs
+*.db
+*.sqlite
+*.sqlite3
+*.mdf
+*.ldf
+*.log
+logs/
+
+# Test output
+TestResults/
+coverage/
+*.trx
+*.coverage
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Local secrets or environment overrides
+.env
+.env.*
+appsettings.Local.json
+appsettings.Production.json

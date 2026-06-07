@@ -1,0 +1,300 @@
+@page "/productos"
+@inject ApiAuthService AuthService
+@inject CategoriasApiService CategoriasApi
+@inject ProductosApiService ProductosApi
+@inject IJSRuntime JsRuntime
+@inject NavigationManager Navigation
+
+<PageTitle>Productos</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Productos</h1>
+        <p>Catalogo, precios y control de stock.</p>
+    </div>
+    <button class="button secondary-button" @onclick="LogoutAsync">Salir</button>
+</section>
+
+@if (isLoading)
+{
+    <section class="panel">
+        <p>Cargando productos...</p>
+    </section>
+}
+else
+{
+    <section class="module-grid product-grid">
+        <div class="panel">
+            @if (AuthService.IsAdmin)
+            {
+                <div class="panel-header">
+                    <h2>@(formModel.Id is null ? "Nuevo producto" : "Editar producto")</h2>
+                    @if (formModel.Id is not null)
+                    {
+                        <button class="button ghost-button" @onclick="ResetForm" type="button">Cancelar</button>
+                    }
+                </div>
+
+                <EditForm Model="@formModel" OnValidSubmit="@SaveAsync">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+
+                    <div class="form-grid">
+                        <label class="span-2">
+                            Nombre
+                            <InputText class="input" @bind-Value="formModel.Nombre" />
+                        </label>
+
+                        <label class="span-2">
+                            Descripcion
+                            <InputText class="input" @bind-Value="formModel.Descripcion" />
+                        </label>
+
+                        <label>
+                            Precio
+                            <InputNumber class="input" @bind-Value="formModel.Precio" />
+                        </label>
+
+                        <label>
+                            Stock
+                            <InputNumber class="input" @bind-Value="formModel.Stock" />
+                        </label>
+
+                        <label class="span-2">
+                            Categoria
+                            <InputSelect class="input" @bind-Value="formModel.CategoriaId">
+                                <option value="0">Seleccione una categoria</option>
+                                @foreach (var categoria in categorias)
+                                {
+                                    <option value="@categoria.Id">@categoria.Nombre</option>
+                                }
+                            </InputSelect>
+                        </label>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        <div class="alert @(messageIsError ? "alert-error" : "alert-success")">@message</div>
+                    }
+
+                    <button class="button primary-button" type="submit" disabled="@isSaving">
+                        @(isSaving ? "Guardando..." : "Guardar")
+                    </button>
+                </EditForm>
+            }
+            else
+            {
+                <h2>Catalogo</h2>
+                <p>Tu usuario puede consultar productos y stock. La edicion queda reservada para Administrador.</p>
+            }
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Listado</h2>
+                <div class="product-filters">
+                    <input class="input" placeholder="Buscar" @bind="searchText" @bind:event="oninput" />
+                    <select class="input" @bind="selectedCategoriaId">
+                        <option value="">Todas las categorias</option>
+                        @foreach (var categoria in categorias)
+                        {
+                            <option value="@categoria.Id">@categoria.Nombre</option>
+                        }
+                    </select>
+                    <button class="button secondary-button" @onclick="SearchAsync" type="button">Filtrar</button>
+                </div>
+            </div>
+
+            <div class="stock-summary">
+                <span>@productos.Count productos</span>
+                <strong>@productos.Count(producto => producto.BajoStock) con bajo stock</strong>
+            </div>
+
+            <div class="table-wrapper">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Categoria</th>
+                            <th>Precio</th>
+                            <th>Stock</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (productos.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="5" class="empty-cell">Sin registros</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var producto in productos)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@producto.Nombre</strong>
+                                        <small>@producto.Descripcion</small>
+                                    </td>
+                                    <td>@producto.CategoriaNombre</td>
+                                    <td>@FormatMoney(producto.Precio)</td>
+                                    <td>
+                                        <span class="stock-pill @(producto.BajoStock ? "stock-low" : "stock-ok")">
+                                            @producto.Stock
+                                        </span>
+                                    </td>
+                                    <td class="actions-cell">
+                                        @if (AuthService.IsAdmin)
+                                        {
+                                            <button class="button ghost-button" @onclick="() => Edit(producto)" type="button">Editar</button>
+                                            <button class="button danger-button" @onclick="() => DeleteAsync(producto)" type="button">Eliminar</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    private List<CategoriaModel> categorias = new();
+    private List<ProductoModel> productos = new();
+    private ProductoFormModel formModel = new();
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool messageIsError;
+    private string? message;
+    private string? searchText;
+    private int? selectedCategoriaId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            categorias = (await CategoriasApi.GetAllAsync()).ToList();
+            productos = (await ProductosApi.GetAllAsync(searchText, selectedCategoriaId)).ToList();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        isSaving = true;
+        ClearMessage();
+
+        try
+        {
+            if (formModel.Id is null)
+            {
+                await ProductosApi.CreateAsync(formModel);
+                SetMessage("Producto creado correctamente.", false);
+            }
+            else
+            {
+                await ProductosApi.UpdateAsync(formModel);
+                SetMessage("Producto actualizado correctamente.", false);
+            }
+
+            ResetForm();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Edit(ProductoModel producto)
+    {
+        formModel = new ProductoFormModel
+        {
+            Id = producto.Id,
+            Nombre = producto.Nombre,
+            Descripcion = producto.Descripcion,
+            Precio = producto.Precio,
+            Stock = producto.Stock,
+            CategoriaId = producto.CategoriaId
+        };
+        ClearMessage();
+    }
+
+    private async Task DeleteAsync(ProductoModel producto)
+    {
+        var confirmed = await JsRuntime.InvokeAsync<bool>("confirm", $"Eliminar producto {producto.Nombre}?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            await ProductosApi.DeleteAsync(producto.Id);
+            SetMessage("Producto eliminado correctamente.", false);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+    }
+
+    private void ResetForm()
+    {
+        formModel = new ProductoFormModel();
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private static string FormatMoney(decimal value) =>
+        $"Gs. {value:N0}";
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+        messageIsError = false;
+    }
+}

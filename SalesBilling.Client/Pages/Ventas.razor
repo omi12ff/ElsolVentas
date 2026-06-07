@@ -1,0 +1,395 @@
+@page "/ventas"
+@inject ApiAuthService AuthService
+@inject ClientesApiService ClientesApi
+@inject ProductosApiService ProductosApi
+@inject VentasApiService VentasApi
+@inject NavigationManager Navigation
+
+<PageTitle>Ventas</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Ventas</h1>
+        <p>Registro de venta, stock y factura automatica.</p>
+    </div>
+    <button class="button secondary-button" @onclick="LogoutAsync">Salir</button>
+</section>
+
+@if (isLoading)
+{
+    <section class="panel">
+        <p>Cargando modulo de ventas...</p>
+    </section>
+}
+else
+{
+    <section class="sales-grid">
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Nueva venta</h2>
+                <button class="button ghost-button" @onclick="ResetSale" type="button">Limpiar</button>
+            </div>
+
+            <div class="form-grid">
+                <label class="span-2">
+                    Cliente
+                    <select class="input" @bind="saleForm.ClienteId">
+                        <option value="0">Seleccione un cliente</option>
+                        @foreach (var cliente in clientes)
+                        {
+                            <option value="@cliente.Id">@cliente.Nombre - @cliente.Documento</option>
+                        }
+                    </select>
+                </label>
+
+                <label class="span-2">
+                    Producto
+                    <select class="input" @bind="selectedProductId">
+                        <option value="0">Seleccione un producto</option>
+                        @foreach (var producto in productos)
+                        {
+                            <option value="@producto.Id">@producto.Nombre - @FormatMoney(producto.Precio) - Stock @producto.Stock</option>
+                        }
+                    </select>
+                </label>
+
+                <label>
+                    Cantidad
+                    <InputNumber class="input" @bind-Value="selectedQuantity" />
+                </label>
+
+                <label>
+                    Descuento
+                    <InputNumber class="input" @bind-Value="saleForm.Descuento" />
+                </label>
+            </div>
+
+            <button class="button secondary-button full-button" @onclick="AddProduct" type="button">Agregar producto</button>
+
+            <div class="cart-list">
+                @if (cart.Count == 0)
+                {
+                    <div class="empty-cart">Agrega productos para registrar la venta.</div>
+                }
+                else
+                {
+                    @foreach (var item in cart)
+                    {
+                        <div class="cart-item">
+                            <div>
+                                <strong>@item.ProductoNombre</strong>
+                                <small>@item.Cantidad x @FormatMoney(item.PrecioUnitario)</small>
+                            </div>
+                            <span>@FormatMoney(item.Subtotal)</span>
+                            <button class="button ghost-button" @onclick="() => RemoveProduct(item.ProductoId)" type="button">Quitar</button>
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="totals-box">
+                <div><span>Subtotal</span><strong>@FormatMoney(Subtotal)</strong></div>
+                <div><span>IVA 10%</span><strong>@FormatMoney(Iva)</strong></div>
+                <div><span>Descuento</span><strong>@FormatMoney(saleForm.Descuento)</strong></div>
+                <div class="total-line"><span>Total</span><strong>@FormatMoney(Total)</strong></div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(message))
+            {
+                <div class="alert @(messageIsError ? "alert-error" : "alert-success")">@message</div>
+            }
+
+            <button class="button primary-button full-button" @onclick="ConfirmSaleAsync" disabled="@isSaving" type="button">
+                @(isSaving ? "Registrando..." : "Confirmar venta")
+            </button>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Historial</h2>
+            </div>
+
+            <div class="history-filters">
+                <select class="input" @bind="filterClienteId">
+                    <option value="0">Todos los clientes</option>
+                    @foreach (var cliente in clientes)
+                    {
+                        <option value="@cliente.Id">@cliente.Nombre</option>
+                    }
+                </select>
+                <InputDate TValue="DateTime?" class="input" @bind-Value="filterDesde" />
+                <InputDate TValue="DateTime?" class="input" @bind-Value="filterHasta" />
+                <input class="input" placeholder="Numero factura" @bind="filterFactura" @bind:event="oninput" />
+                <button class="button secondary-button" @onclick="LoadSalesAsync" type="button">Filtrar</button>
+            </div>
+
+            <div class="table-wrapper">
+                <table class="data-table sales-table">
+                    <thead>
+                        <tr>
+                            <th>Factura</th>
+                            <th>Cliente</th>
+                            <th>Fecha</th>
+                            <th>Total</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (ventas.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="5" class="empty-cell">Sin ventas registradas</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var venta in ventas)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@venta.Factura?.NumeroFactura</strong>
+                                        <small>@venta.Factura?.Estado</small>
+                                    </td>
+                                    <td>@venta.ClienteNombre</td>
+                                    <td>@venta.Fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td>@FormatMoney(venta.Total)</td>
+                                    <td class="actions-cell">
+                                        <button class="button ghost-button" @onclick="() => SelectSale(venta)" type="button">Ver</button>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (selectedSale is not null)
+            {
+                <div class="sale-detail">
+                    <div class="panel-header">
+                        <h2>Detalle @selectedSale.Factura?.NumeroFactura</h2>
+                        <button class="button ghost-button" @onclick="() => selectedSale = null" type="button">Cerrar</button>
+                    </div>
+                    <div class="detail-grid">
+                        <span>Cliente</span><strong>@selectedSale.ClienteNombre</strong>
+                        <span>Vendedor</span><strong>@selectedSale.UsuarioNombre</strong>
+                        <span>Subtotal</span><strong>@FormatMoney(selectedSale.Subtotal)</strong>
+                        <span>IVA</span><strong>@FormatMoney(selectedSale.IVA)</strong>
+                        <span>Descuento</span><strong>@FormatMoney(selectedSale.Descuento)</strong>
+                        <span>Total</span><strong>@FormatMoney(selectedSale.Total)</strong>
+                    </div>
+                    <div class="detail-lines">
+                        @foreach (var detalle in selectedSale.Detalles)
+                        {
+                            <div>
+                                <span>@detalle.ProductoNombre</span>
+                                <strong>@detalle.Cantidad x @FormatMoney(detalle.PrecioUnitario)</strong>
+                                <em>@FormatMoney(detalle.Subtotal)</em>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private List<ClienteModel> clientes = new();
+    private List<ProductoModel> productos = new();
+    private List<VentaModel> ventas = new();
+    private List<VentaCartItemModel> cart = new();
+    private VentaCreateModel saleForm = new();
+    private VentaModel? selectedSale;
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool messageIsError;
+    private string? message;
+    private int selectedProductId;
+    private int selectedQuantity = 1;
+    private int filterClienteId;
+    private DateTime? filterDesde;
+    private DateTime? filterHasta;
+    private string? filterFactura;
+
+    private decimal Subtotal => cart.Sum(item => item.Subtotal);
+    private decimal Iva => Math.Round(Subtotal * 0.10m, 2);
+    private decimal Total => Subtotal + Iva - saleForm.Descuento;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            clientes = (await ClientesApi.GetAllAsync()).ToList();
+            productos = (await ProductosApi.GetAllAsync()).ToList();
+            await LoadSalesAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadSalesAsync()
+    {
+        ventas = (await VentasApi.GetAllAsync(
+            filterClienteId > 0 ? filterClienteId : null,
+            filterDesde,
+            filterHasta,
+            filterFactura)).ToList();
+    }
+
+    private void AddProduct()
+    {
+        ClearMessage();
+        var product = productos.FirstOrDefault(item => item.Id == selectedProductId);
+        if (product is null)
+        {
+            SetMessage("Seleccione un producto.", true);
+            return;
+        }
+
+        if (selectedQuantity <= 0)
+        {
+            SetMessage("La cantidad debe ser mayor a cero.", true);
+            return;
+        }
+
+        var existing = cart.FirstOrDefault(item => item.ProductoId == product.Id);
+        var currentQuantity = existing?.Cantidad ?? 0;
+        if (currentQuantity + selectedQuantity > product.Stock)
+        {
+            SetMessage($"Stock insuficiente para {product.Nombre}. Disponible: {product.Stock}.", true);
+            return;
+        }
+
+        if (existing is null)
+        {
+            cart.Add(new VentaCartItemModel
+            {
+                ProductoId = product.Id,
+                ProductoNombre = product.Nombre,
+                PrecioUnitario = product.Precio,
+                Cantidad = selectedQuantity,
+                StockDisponible = product.Stock
+            });
+        }
+        else
+        {
+            existing.Cantidad += selectedQuantity;
+        }
+
+        selectedProductId = 0;
+        selectedQuantity = 1;
+    }
+
+    private void RemoveProduct(int productId)
+    {
+        var item = cart.FirstOrDefault(cartItem => cartItem.ProductoId == productId);
+        if (item is not null)
+        {
+            cart.Remove(item);
+        }
+    }
+
+    private async Task ConfirmSaleAsync()
+    {
+        ClearMessage();
+
+        if (saleForm.ClienteId <= 0)
+        {
+            SetMessage("Seleccione un cliente.", true);
+            return;
+        }
+
+        if (cart.Count == 0)
+        {
+            SetMessage("Agregue al menos un producto.", true);
+            return;
+        }
+
+        if (saleForm.Descuento < 0 || saleForm.Descuento > Subtotal)
+        {
+            SetMessage("El descuento debe estar entre cero y el subtotal.", true);
+            return;
+        }
+
+        isSaving = true;
+        try
+        {
+            saleForm.Detalles = cart
+                .Select(item => new VentaDetalleCreateModel
+                {
+                    ProductoId = item.ProductoId,
+                    Cantidad = item.Cantidad
+                })
+                .ToList();
+
+            var venta = await VentasApi.CreateAsync(saleForm);
+            SetMessage($"Venta registrada. Factura {venta.Factura?.NumeroFactura}.", false);
+            ResetSale();
+            productos = (await ProductosApi.GetAllAsync()).ToList();
+            await LoadSalesAsync();
+            selectedSale = venta;
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void SelectSale(VentaModel venta)
+    {
+        selectedSale = venta;
+    }
+
+    private void ResetSale()
+    {
+        saleForm = new VentaCreateModel();
+        cart.Clear();
+        selectedProductId = 0;
+        selectedQuantity = 1;
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private static string FormatMoney(decimal value) =>
+        $"Gs. {value:N0}";
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+        messageIsError = false;
+    }
+}

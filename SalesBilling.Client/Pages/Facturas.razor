@@ -1,0 +1,360 @@
+@page "/facturas"
+@inject ApiAuthService AuthService
+@inject ClientesApiService ClientesApi
+@inject FacturasApiService FacturasApi
+@inject IJSRuntime JsRuntime
+@inject NavigationManager Navigation
+
+<PageTitle>Facturas</PageTitle>
+
+<section class="page-header">
+    <div>
+        <h1>Facturas</h1>
+        <p>Consulta, detalle y descarga de comprobantes en PDF.</p>
+    </div>
+    <button class="button secondary-button" @onclick="LogoutAsync">Salir</button>
+</section>
+
+@if (isLoading)
+{
+    <section class="panel">
+        <p>Cargando facturas...</p>
+    </section>
+}
+else
+{
+    <section class="invoice-grid">
+        <div class="panel">
+            <div class="panel-header">
+                <h2>Listado</h2>
+                <button class="button ghost-button" @onclick="ClearFiltersAsync" type="button">Limpiar</button>
+            </div>
+
+            <div class="invoice-filters">
+                <input class="input" placeholder="Numero de factura" @bind="filterNumero" @bind:event="oninput" />
+
+                <select class="input" @bind="filterClienteId">
+                    <option value="0">Todos los clientes</option>
+                    @foreach (var cliente in clientes)
+                    {
+                        <option value="@cliente.Id">@cliente.Nombre</option>
+                    }
+                </select>
+
+                <InputDate TValue="DateTime?" class="input" @bind-Value="filterDesde" />
+                <InputDate TValue="DateTime?" class="input" @bind-Value="filterHasta" />
+
+                <select class="input" @bind="filterEstado">
+                    <option value="">Todos los estados</option>
+                    <option value="Emitida">Emitida</option>
+                    <option value="Anulada">Anulada</option>
+                    <option value="Pendiente">Pendiente</option>
+                </select>
+
+                <button class="button secondary-button" @onclick="LoadInvoicesAsync" type="button">Buscar</button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(message))
+            {
+                <div class="alert @(messageIsError ? "alert-error" : "alert-success")">@message</div>
+            }
+
+            <div class="table-wrapper">
+                <table class="data-table invoice-table">
+                    <thead>
+                        <tr>
+                            <th>Factura</th>
+                            <th>Cliente</th>
+                            <th>Fecha</th>
+                            <th>Estado</th>
+                            <th>Total</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (facturas.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="6" class="empty-cell">Sin facturas encontradas</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var factura in facturas)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@factura.NumeroFactura</strong>
+                                        <small>Venta #@factura.VentaId</small>
+                                    </td>
+                                    <td>
+                                        @factura.ClienteNombre
+                                        <small>@factura.ClienteDocumento</small>
+                                    </td>
+                                    <td>@factura.FechaEmision.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td><span class="status-pill">@factura.Estado</span></td>
+                                    <td>@FormatMoney(factura.Total)</td>
+                                    <td class="actions-cell">
+                                        <button class="button ghost-button" @onclick="() => SelectInvoiceAsync(factura.Id)" type="button">Ver</button>
+                                        <button class="button secondary-button" @onclick="() => DownloadPdfAsync(factura)" disabled="@isDownloading" type="button">PDF</button>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="panel">
+            @if (selectedFactura is null)
+            {
+                <div class="empty-cart">Selecciona una factura para ver su detalle.</div>
+            }
+            else
+            {
+                <div class="panel-header">
+                    <h2>@selectedFactura.NumeroFactura</h2>
+                    <button class="button ghost-button" @onclick="() => selectedFactura = null" type="button">Cerrar</button>
+                </div>
+
+                <div class="detail-grid">
+                    <span>Estado</span><strong>@selectedFactura.Estado</strong>
+                    <span>Fecha</span><strong>@selectedFactura.FechaEmision.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</strong>
+                    <span>Cliente</span><strong>@selectedFactura.ClienteNombre</strong>
+                    <span>Documento</span><strong>@selectedFactura.ClienteDocumento</strong>
+                    <span>Email</span><strong>@selectedFactura.ClienteEmail</strong>
+                    <span>Direccion</span><strong>@selectedFactura.ClienteDireccion</strong>
+                    <span>Vendedor</span><strong>@selectedFactura.UsuarioNombre</strong>
+                </div>
+
+                <div class="detail-lines">
+                    @foreach (var detalle in selectedFactura.Detalles)
+                    {
+                        <div>
+                            <span>@detalle.ProductoNombre</span>
+                            <strong>@detalle.Cantidad x @FormatMoney(detalle.PrecioUnitario)</strong>
+                            <em>@FormatMoney(detalle.Subtotal)</em>
+                        </div>
+                    }
+                </div>
+
+                <div class="totals-box invoice-totals">
+                    <div><span>Subtotal</span><strong>@FormatMoney(selectedFactura.Subtotal)</strong></div>
+                    <div><span>IVA</span><strong>@FormatMoney(selectedFactura.IVA)</strong></div>
+                    <div><span>Descuento</span><strong>@FormatMoney(selectedFactura.Descuento)</strong></div>
+                    <div class="total-line"><span>Total</span><strong>@FormatMoney(selectedFactura.Total)</strong></div>
+                </div>
+
+                <button class="button primary-button full-button" @onclick="() => DownloadPdfAsync(selectedFactura)" disabled="@isDownloading" type="button">
+                    @(isDownloading ? "Descargando..." : "Descargar PDF")
+                </button>
+
+                @if (AuthService.IsAdmin)
+                {
+                    <div class="invoice-admin-actions">
+                        <select class="input" @bind="selectedEstado">
+                            <option value="Emitida">Emitida</option>
+                            <option value="Pendiente">Pendiente</option>
+                            <option value="Pagada">Pagada</option>
+                            <option value="Anulada">Anulada</option>
+                        </select>
+                        <button class="button secondary-button" @onclick="UpdateEstadoAsync" disabled="@isSavingStatus" type="button">
+                            @(isSavingStatus ? "Guardando..." : "Cambiar estado")
+                        </button>
+                        <button class="button danger-button" @onclick="AnularAsync" disabled="@IsSelectedFacturaAnulada" type="button">
+                            Anular
+                        </button>
+                    </div>
+                }
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private List<ClienteModel> clientes = new();
+    private List<FacturaModel> facturas = new();
+    private FacturaModel? selectedFactura;
+    private bool isLoading = true;
+    private bool isDownloading;
+    private bool isSavingStatus;
+    private bool messageIsError;
+    private string? message;
+    private string? filterNumero;
+    private int filterClienteId;
+    private DateTime? filterDesde;
+    private DateTime? filterHasta;
+    private string? filterEstado;
+    private string selectedEstado = "Emitida";
+    private bool IsSelectedFacturaAnulada =>
+        isSavingStatus || selectedFactura?.Estado.Equals("Anulada", StringComparison.OrdinalIgnoreCase) == true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthService.InitializeAsync();
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        try
+        {
+            clientes = (await ClientesApi.GetAllAsync()).ToList();
+            await LoadInvoicesAsync();
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadInvoicesAsync()
+    {
+        ClearMessage();
+        facturas = (await FacturasApi.GetAllAsync(
+            filterNumero,
+            filterClienteId > 0 ? filterClienteId : null,
+            filterDesde,
+            filterHasta,
+            string.IsNullOrWhiteSpace(filterEstado) ? null : filterEstado)).ToList();
+
+        if (selectedFactura is not null)
+        {
+            selectedFactura = facturas.FirstOrDefault(factura => factura.Id == selectedFactura.Id);
+        }
+    }
+
+    private async Task SelectInvoiceAsync(int id)
+    {
+        ClearMessage();
+        try
+        {
+            selectedFactura = await FacturasApi.GetByIdAsync(id);
+            selectedEstado = selectedFactura.Estado;
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+    }
+
+    private async Task DownloadPdfAsync(FacturaModel factura)
+    {
+        ClearMessage();
+        isDownloading = true;
+        try
+        {
+            await FacturasApi.DownloadPdfAsync(factura.Id, factura.NumeroFactura);
+            SetMessage($"PDF generado para {factura.NumeroFactura}.", false);
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isDownloading = false;
+        }
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        filterNumero = null;
+        filterClienteId = 0;
+        filterDesde = null;
+        filterHasta = null;
+        filterEstado = null;
+        selectedFactura = null;
+        await LoadInvoicesAsync();
+    }
+
+    private async Task UpdateEstadoAsync()
+    {
+        if (selectedFactura is null)
+        {
+            return;
+        }
+
+        isSavingStatus = true;
+        ClearMessage();
+        try
+        {
+            selectedFactura = await FacturasApi.UpdateEstadoAsync(selectedFactura.Id, selectedEstado);
+            await LoadInvoicesAsync();
+            SetMessage("Estado de factura actualizado.", false);
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isSavingStatus = false;
+        }
+    }
+
+    private async Task AnularAsync()
+    {
+        if (selectedFactura is null)
+        {
+            return;
+        }
+
+        var confirmed = await JsRuntime.InvokeAsync<bool>("confirm", $"Anular factura {selectedFactura.NumeroFactura}? Se repondra el stock de sus productos.");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        isSavingStatus = true;
+        ClearMessage();
+        try
+        {
+            selectedFactura = await FacturasApi.AnularAsync(selectedFactura.Id);
+            selectedEstado = selectedFactura.Estado;
+            await LoadInvoicesAsync();
+            SetMessage("Factura anulada y stock repuesto.", false);
+        }
+        catch (Exception ex)
+        {
+            SetMessage(ex.Message, true);
+        }
+        finally
+        {
+            isSavingStatus = false;
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    private static string FormatMoney(decimal value) =>
+        $"Gs. {value:N0}";
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+        messageIsError = false;
+    }
+}
