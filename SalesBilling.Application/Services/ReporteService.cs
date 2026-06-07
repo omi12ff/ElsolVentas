@@ -157,7 +157,7 @@ public class ReporteService : IReporteService
             lines.Add($"{cliente.ClienteNombre} | Ventas {cliente.CantidadVentas} | Total {FormatMoney(cliente.TotalVendido)}");
         }
 
-        return CreatePdf("SalesBilling - Reporte de ventas", lines);
+        return CreatePdf("El Sol - Reporte de ventas", lines);
     }
 
     public async Task<byte[]> ExportVentasExcelAsync(

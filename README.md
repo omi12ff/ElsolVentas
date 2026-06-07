@@ -1,6 +1,8 @@
-# SalesBilling
+# El Sol
 
 Sistema web full stack de ventas, facturacion, inventario y reportes construido con ASP.NET Core Web API, Entity Framework Core, SQL Server y Blazor WebAssembly.
+
+> Nombre tecnico interno: `SalesBilling`.
 
 ## Modulos
 

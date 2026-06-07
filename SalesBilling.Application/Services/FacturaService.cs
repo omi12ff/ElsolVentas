@@ -226,7 +226,7 @@ public class FacturaService : IFacturaService
         contentBuilder.AppendLine("BT");
         contentBuilder.AppendLine("/F1 18 Tf");
         contentBuilder.AppendLine("50 780 Td");
-        contentBuilder.AppendLine($"({EscapePdfText("SalesBilling - Factura")}) Tj");
+        contentBuilder.AppendLine($"({EscapePdfText("El Sol - Factura")}) Tj");
         contentBuilder.AppendLine("/F1 10 Tf");
         contentBuilder.AppendLine("0 -24 Td");
 

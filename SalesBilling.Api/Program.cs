@@ -13,7 +13,7 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "SalesBilling API",
+        Title = "El Sol API",
         Version = "v1",
         Description = "API para gestion de ventas, facturacion, inventario y clientes."
     });
